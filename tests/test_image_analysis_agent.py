@@ -58,6 +58,11 @@ class MockCVBackend:
         )
 
 
+class FailingCVBackend(MockCVBackend):
+    def analyze(self, image_path: Path, *, source_ref: str) -> ImageAnalysisOutput:
+        raise RuntimeError("model weights unavailable")
+
+
 def test_image_contract_validation_and_bounds():
     with pytest.raises(ValidationError):
         BoundingBox(x_min=50.0, y_min=10.0, x_max=20.0, y_max=40.0, label="dent", confidence=0.8)
@@ -133,6 +138,19 @@ def test_low_confidence_prediction_downgraded_to_uncertain(tmp_path):
     assert out.is_synthetic_fixture is False
     assert len(out.bounding_boxes) == 1
     assert any("inférieure au seuil" in w for w in out.warnings)
+
+
+def test_backend_failure_is_returned_as_traceable_structured_output(tmp_path):
+    jpg = tmp_path / "photo.jpg"
+    jpg.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
+
+    out = ImageAnalysisAgent(backend=FailingCVBackend()).analyze(jpg, source_ref="photo.jpg")
+
+    assert out.status == "failed"
+    assert out.detected_damage is None
+    assert out.bounding_boxes == []
+    assert out.confidence == 0.0
+    assert out.error_message == "RuntimeError: model weights unavailable"
 
 
 def test_image_agent_has_no_coupling_to_reasoning_or_orchestration():

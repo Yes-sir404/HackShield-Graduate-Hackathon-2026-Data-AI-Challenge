@@ -52,4 +52,15 @@ class PDFAnalysisAgent:
                 extraction_metadata={"extension": ext},
             )
 
-        return self._backend.analyze(path, source_ref=ref, ocr_backend=self._ocr_backend)
+        try:
+            return self._backend.analyze(path, source_ref=ref, ocr_backend=self._ocr_backend)
+        except Exception as exc:  # Un parseur tiers ne doit pas faire tomber le pipeline.
+            return PDFAnalysisOutput(
+                source_ref=ref,
+                confidence=0.0,
+                status="failed",
+                errors=[f"{type(exc).__name__}: {exc}"],
+                parser_name=self._backend.parser_name,
+                parser_version=self._backend.parser_version,
+                extraction_metadata={"extension": ext},
+            )

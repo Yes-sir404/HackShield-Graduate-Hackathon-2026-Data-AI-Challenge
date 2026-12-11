@@ -26,6 +26,11 @@ class MockOCRBackend:
         return text, pages, 0.82
 
 
+class FailingOCRBackend(MockOCRBackend):
+    def extract_text(self, pdf_path: Path) -> tuple[str, list[PDFPageReference], float]:
+        raise RuntimeError("OCR engine unavailable")
+
+
 def _build_minimal_native_pdf(text_lines: list[str]) -> bytes:
     commands = "\n".join(f"BT ({line}) Tj ET" for line in text_lines)
     return (
@@ -140,6 +145,15 @@ def test_native_pdf_extraction_with_table_and_scanned_ocr_fallback(tmp_path):
     assert with_ocr.is_scanned is True
     assert with_ocr.ocr_applied is True
     assert any(f.field_name == "reference" and f.value == "DEV-OCR-42" for f in with_ocr.extracted_fields)
+
+    failed_ocr = PDFAnalysisAgent(ocr_backend=FailingOCRBackend()).analyze(
+        scanned_pdf, source_ref="scanned.pdf"
+    )
+    assert failed_ocr.status == "failed"
+    assert failed_ocr.is_scanned is True
+    assert failed_ocr.ocr_applied is True
+    assert failed_ocr.extracted_fields == []
+    assert "OCR engine unavailable" in failed_ocr.errors[0]
 
 
 def test_pdf_agent_has_no_coupling_to_reasoning_or_decisions():

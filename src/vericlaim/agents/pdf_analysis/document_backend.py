@@ -200,7 +200,20 @@ class DeterministicDocumentBackend:
 
         if alnum_chars < self._config.min_text_chars_for_native_pdf:
             if ocr_backend is not None and self._config.enable_ocr_fallback:
-                ocr_text, ocr_pages, ocr_conf = ocr_backend.extract_text(pdf_path)
+                try:
+                    ocr_text, ocr_pages, ocr_conf = ocr_backend.extract_text(pdf_path)
+                except Exception as exc:
+                    return PDFAnalysisOutput(
+                        source_ref=source_ref,
+                        is_scanned=True,
+                        ocr_applied=True,
+                        confidence=0.0,
+                        status="failed",
+                        errors=[f"Échec OCR ({type(exc).__name__}) : {exc}"],
+                        parser_name=f"{self.parser_name}+{ocr_backend.ocr_name}",
+                        parser_version=ocr_backend.ocr_version,
+                        extraction_metadata={"document_format": "pdf", "page_count": page_count},
+                    )
                 if not ocr_text.strip():
                     return PDFAnalysisOutput(
                         source_ref=source_ref,

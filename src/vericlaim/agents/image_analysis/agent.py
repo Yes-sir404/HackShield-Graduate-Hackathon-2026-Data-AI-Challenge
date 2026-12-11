@@ -81,7 +81,24 @@ class ImageAnalysisAgent:
                 extraction_metadata={"extension": ext},
             )
 
-        result = self._backend.analyze(path, source_ref=ref)
+        try:
+            result = self._backend.analyze(path, source_ref=ref)
+        except Exception as exc:  # Le modèle externe ne doit jamais interrompre l'orchestrateur.
+            return ImageAnalysisOutput(
+                source_ref=ref,
+                detected_damage=None,
+                vehicle_zone="zone non identifiee",
+                severity="unknown",
+                confidence=0.0,
+                bounding_boxes=[],
+                status="failed",
+                is_synthetic_fixture=ext == ".svg",
+                model_name=self._backend.model_name,
+                model_version=self._backend.model_version,
+                summary=f"Échec contrôlé du backend d'analyse d'image : {ref}.",
+                error_message=f"{type(exc).__name__}: {exc}",
+                extraction_metadata={"extension": ext},
+            )
         if (
             result.status in ("analyzed", "no_damage_detected")
             and result.confidence < self._config.low_confidence_threshold
