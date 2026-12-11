@@ -13,6 +13,22 @@ Ce document décrit les deux composants multimodaux développés par **Salim** (
 2. **Candidats CV à évaluer hors ligne / localement** : détecteurs pré-entraînés légers orientés dégâts automobiles (ex. YOLO fine-tuné sur dommages carrosserie ou classifieur/détecteur VLM local compatible Python 3.14, à vérifier avant ajout dans `pyproject.toml`), en mesurant précision/rappel par zone sur un échantillon local de VehiDE (non commité dans Git).
 3. **Gestion de l'incertitude** : toute prédiction dont `confidence < low_confidence_threshold` (défaut `0.5`) est automatiquement rétrogradée en `status="uncertain"` avec avertissement explicite.
 
+### Backend raster pré-entraîné optionnel
+
+PretrainedDamageBackend accepte des poids locaux d'un modèle
+Ultralytics-compatible et ne télécharge jamais de poids pendant l'exécution ou
+les tests. Il transmet les types de dommages, scores et bounding boxes réellement
+renvoyés par le modèle.
+
+- Les poids restent hors Git et leur licence doit être validée avant utilisation.
+- Sans poids ou runtime local, l'agent retourne le statut failed de manière
+  traçable ; aucune détection n'est fabriquée.
+- Un modèle de dommages seul ne détermine pas une pièce automobile. La valeur
+  vehicle_zone égale à zone non identifiee est donc conservée tant qu'un modèle
+  de pièces distinct n'a pas été évalué.
+- Les SVG du dépôt restent des fixtures et ne constituent pas une prédiction
+  CV réelle.
+
 ## 2. `PDFAnalysisAgent` (`src/vericlaim/agents/pdf_analysis/`)
 
 ### Stratégie d'extraction documentaire (stdlib Python, zéro dépendance lourde)

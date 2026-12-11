@@ -10,6 +10,7 @@ from vericlaim.agents.image_analysis import (
     ImageAnalysisAgent,
     ImageAnalysisConfig,
     ImageAnalysisOutput,
+    PretrainedDamageBackend,
 )
 from vericlaim.ingestion import load_synthetic_claim
 
@@ -61,6 +62,43 @@ class MockCVBackend:
 class FailingCVBackend(MockCVBackend):
     def analyze(self, image_path: Path, *, source_ref: str) -> ImageAnalysisOutput:
         raise RuntimeError("model weights unavailable")
+
+
+class FakeTensor:
+    def __init__(self, values):
+        self._values = values
+
+    def tolist(self):
+        return self._values
+
+
+class FakeBoxes:
+    xyxy = FakeTensor([[11.0, 22.0, 111.0, 122.0], [160.0, 30.0, 240.0, 100.0]])
+    conf = FakeTensor([0.91, 0.74])
+    cls = FakeTensor([0, 1])
+
+
+class FakeMasks:
+    data = FakeTensor([[[True]], [[True]]])
+
+
+class FakeResult:
+    boxes = FakeBoxes()
+    masks = FakeMasks()
+    names = {0: "dent", 1: "scratch"}
+
+
+class FakePretrainedModel:
+    def predict(self, *, source: str, conf: float, verbose: bool):
+        assert source.endswith(".jpg")
+        assert conf == 0.4
+        assert verbose is False
+        return [FakeResult()]
+
+
+class FakeEmptyPretrainedModel:
+    def predict(self, *, source: str, conf: float, verbose: bool):
+        return []
 
 
 def test_image_contract_validation_and_bounds():
@@ -151,6 +189,66 @@ def test_backend_failure_is_returned_as_traceable_structured_output(tmp_path):
     assert out.bounding_boxes == []
     assert out.confidence == 0.0
     assert out.error_message == "RuntimeError: model weights unavailable"
+
+
+def test_pretrained_backend_keeps_real_damage_boxes_scores_and_unknown_zone(tmp_path):
+    image = tmp_path / "vehicle.jpg"
+    image.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
+    weights = tmp_path / "damage-model.pt"
+    weights.write_bytes(b"trusted-local-weights-placeholder")
+
+    backend = PretrainedDamageBackend(
+        weights,
+        model_name="cardd-segmentation",
+        model_version="test-1",
+        inference_confidence=0.4,
+        model_loader=lambda path: FakePretrainedModel(),
+    )
+    output = ImageAnalysisAgent(
+        backend=backend,
+        config=ImageAnalysisConfig(low_confidence_threshold=0.5),
+    ).analyze(image, source_ref="vehicle.jpg")
+
+    assert output.status == "analyzed"
+    assert output.is_synthetic_fixture is False
+    assert output.detected_damage is True
+    assert output.vehicle_zone == "zone non identifiee"
+    assert output.damage_type == "multiple_damage_types"
+    assert output.confidence == 0.91
+    assert [box.label for box in output.bounding_boxes] == ["dent", "scratch"]
+    assert [box.confidence for box in output.bounding_boxes] == [0.91, 0.74]
+    assert output.extraction_metadata["mask_count"] == 2
+
+
+def test_pretrained_backend_missing_weights_is_a_traceable_failure(tmp_path):
+    image = tmp_path / "vehicle.jpg"
+    image.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
+    backend = PretrainedDamageBackend(tmp_path / "missing.pt")
+
+    output = ImageAnalysisAgent(backend=backend).analyze(image, source_ref="vehicle.jpg")
+
+    assert output.status == "failed"
+    assert output.detected_damage is None
+    assert "Poids de modèle introuvables" in (output.error_message or "")
+
+
+def test_pretrained_backend_does_not_fabricate_a_no_damage_confidence(tmp_path):
+    image = tmp_path / "vehicle.jpg"
+    image.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
+    weights = tmp_path / "damage-model.pt"
+    weights.write_bytes(b"trusted-local-weights-placeholder")
+    backend = PretrainedDamageBackend(
+        weights,
+        inference_confidence=0.4,
+        model_loader=lambda path: FakeEmptyPretrainedModel(),
+    )
+
+    output = ImageAnalysisAgent(backend=backend).analyze(image, source_ref="vehicle.jpg")
+
+    assert output.status == "uncertain"
+    assert output.detected_damage is False
+    assert output.confidence == 0.0
+    assert "ne fournit pas de score" in output.warnings[0]
 
 
 def test_image_agent_has_no_coupling_to_reasoning_or_orchestration():

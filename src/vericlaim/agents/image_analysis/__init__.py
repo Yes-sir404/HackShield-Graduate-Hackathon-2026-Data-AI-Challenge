@@ -7,6 +7,7 @@ from vericlaim.agents.image_analysis.models import (
     ImageAnalysisStatus,
 )
 from vericlaim.agents.image_analysis.svg_backend import SVGFixtureImageBackend
+from vericlaim.agents.image_analysis.pretrained_backend import PretrainedDamageBackend
 
 __all__ = [
     "BoundingBox",
@@ -15,5 +16,6 @@ __all__ = [
     "ImageAnalysisConfig",
     "ImageAnalysisOutput",
     "ImageAnalysisStatus",
+    "PretrainedDamageBackend",
     "SVGFixtureImageBackend",
 ]
