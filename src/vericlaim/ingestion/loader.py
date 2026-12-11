@@ -4,7 +4,7 @@ import json
 import math
 import re
 from datetime import date, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from pydantic import ValidationError
@@ -104,7 +104,16 @@ def _infer_attachment_type(path_str: str, declared: str | None = None) -> Attach
 def _resolve_attachment_path(base_dir: Path, raw_path: Any, allowed_root: Path) -> Path:
     if not isinstance(raw_path, str) or not raw_path.strip():
         raise _invalid("Attachment path must be a non-empty string.")
-    resolved = (base_dir / raw_path.strip()).resolve()
+    candidate = raw_path.strip()
+    windows_path = PureWindowsPath(candidate)
+    # Les déclarations peuvent être produites sous Windows mais sont aussi
+    # traitées sous Linux. Rejeter explicitement les chemins absolus/lecteurs
+    # Windows évite qu'ils deviennent de simples noms de fichiers inoffensifs
+    # sur Linux puis soient acceptés dans un déploiement Windows.
+    if Path(candidate).is_absolute() or windows_path.is_absolute() or windows_path.drive:
+        raise _invalid("Attachment path must be relative to the allowed root.", raw_path)
+
+    resolved = (base_dir / candidate).resolve()
     if not resolved.is_relative_to(allowed_root.resolve()):
         raise _invalid("Attachment path escapes the allowed root.", raw_path)
     return resolved
