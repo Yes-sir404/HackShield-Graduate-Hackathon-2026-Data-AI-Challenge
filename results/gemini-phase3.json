@@ -1,0 +1,394 @@
+{
+  "scope": "One synthetic document image and one synthetic scanned PDF; feasibility results only, not representative performance.",
+  "model": "gemini-3.5-flash-lite",
+  "api_calls": 2,
+  "image": {
+    "source": "tests/fixtures/repair-estimate.png",
+    "document_route_selected": false,
+    "extraction": {
+      "image_output": {
+        "source_ref": "repair-estimate.png",
+        "source_type": "image",
+        "detected_damage": null,
+        "damage_type": null,
+        "vehicle_zone": "zone non identifiee",
+        "severity": "unknown",
+        "confidence": 0.0,
+        "bounding_boxes": [],
+        "status": "uncertain",
+        "is_synthetic_fixture": false,
+        "model_name": "gemini-image-router",
+        "model_version": "gemini-3.5-flash-lite",
+        "summary": "Image non classée; aucune extraction ou détection confirmée.",
+        "warnings": [
+          "Gemini returned an invalid structured image response."
+        ],
+        "error_message": null,
+        "extraction_metadata": {
+          "verification_status": "unverified"
+        }
+      },
+      "document_output": null
+    },
+    "measurement_note": "The image response failed structured-output validation. The first failure path did not capture latency or token usage; neither value is available, and no retry was made.",
+    "evaluation": {
+      "field_accuracy": 0.4666666666666667,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "missing_field_rate": 1.0,
+      "hallucination_rate": 0.0,
+      "comparison": [
+        {
+          "field": "accident_date",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "accident_location",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "amount_eur",
+          "expected": 1200.0,
+          "predicted": null,
+          "status": "missing"
+        },
+        {
+          "field": "claim_reference",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "currency",
+          "expected": "EUR",
+          "predicted": null,
+          "status": "missing"
+        },
+        {
+          "field": "damaged_zone",
+          "expected": "pare-chocs avant",
+          "predicted": null,
+          "status": "missing"
+        },
+        {
+          "field": "driver",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "estimate_date",
+          "expected": "2026-12-10",
+          "predicted": null,
+          "status": "missing"
+        },
+        {
+          "field": "insurance_company",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "insured_person",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "policy_id",
+          "expected": "POL-TEST-003",
+          "predicted": null,
+          "status": "missing"
+        },
+        {
+          "field": "reference",
+          "expected": "DEV-TEST-003",
+          "predicted": null,
+          "status": "missing"
+        },
+        {
+          "field": "registration_number",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "repair_description",
+          "expected": "Remplacement du pare-chocs avant.",
+          "predicted": null,
+          "status": "missing"
+        },
+        {
+          "field": "vehicle_model",
+          "expected": "Modele fictif VC-03",
+          "predicted": null,
+          "status": "missing"
+        }
+      ]
+    }
+  },
+  "scanned_pdf": {
+    "source": "tests/fixtures/repair-estimate-scanned.pdf",
+    "extraction": {
+      "source_ref": "repair-estimate-scanned.pdf",
+      "document_type": "repair_estimate",
+      "extracted_fields": [
+        {
+          "field_name": "reference",
+          "value": "DEV-TEST-003",
+          "confidence": 1.0,
+          "page_number": 1,
+          "source_ref": "repair-estimate-scanned.pdf#page=1#reference",
+          "raw_text": "DEV-TEST-003"
+        },
+        {
+          "field_name": "vehicle_model",
+          "value": "Modele fictif VC-03",
+          "confidence": 1.0,
+          "page_number": 1,
+          "source_ref": "repair-estimate-scanned.pdf#page=1#vehicle_model",
+          "raw_text": "Modele fictif VC-03"
+        },
+        {
+          "field_name": "policy_id",
+          "value": "POL-TEST-003",
+          "confidence": 1.0,
+          "page_number": 1,
+          "source_ref": "repair-estimate-scanned.pdf#page=1#policy_id",
+          "raw_text": "POL-TEST-003"
+        },
+        {
+          "field_name": "estimate_date",
+          "value": "2026-12-10",
+          "confidence": 1.0,
+          "page_number": 1,
+          "source_ref": "repair-estimate-scanned.pdf#page=1#estimate_date",
+          "raw_text": "2026-12-10"
+        },
+        {
+          "field_name": "damaged_zone",
+          "value": "pare-chocs avant",
+          "confidence": 1.0,
+          "page_number": 1,
+          "source_ref": "repair-estimate-scanned.pdf#page=1#damaged_zone",
+          "raw_text": "pare-chocs avant"
+        },
+        {
+          "field_name": "repair_description",
+          "value": "Remplacement du pare-chocs avant.",
+          "confidence": 1.0,
+          "page_number": 1,
+          "source_ref": "repair-estimate-scanned.pdf#page=1#repair_description",
+          "raw_text": "Remplacement du pare-chocs avant."
+        },
+        {
+          "field_name": "amount_eur",
+          "value": 1200.0,
+          "confidence": 1.0,
+          "page_number": 1,
+          "source_ref": "repair-estimate-scanned.pdf#page=1#amount_eur",
+          "raw_text": "1200.00 EUR"
+        },
+        {
+          "field_name": "currency",
+          "value": "EUR",
+          "confidence": 1.0,
+          "page_number": 1,
+          "source_ref": "repair-estimate-scanned.pdf#page=1#currency",
+          "raw_text": "EUR"
+        }
+      ],
+      "missing_fields": [],
+      "tables": [],
+      "page_references": [
+        {
+          "page_number": 1,
+          "section": null,
+          "source_ref": "repair-estimate-scanned.pdf#page=1"
+        }
+      ],
+      "is_scanned": true,
+      "ocr_applied": false,
+      "confidence": 1.0,
+      "status": "extracted",
+      "warnings": [
+        "Gemini extraction is unverified; model-reported confidence is not calibrated."
+      ],
+      "errors": [],
+      "parser_name": "gemini-pdf-analysis",
+      "parser_version": "gemini-3.5-flash-lite",
+      "extraction_metadata": {
+        "document_format": "pdf",
+        "model": "gemini-3.5-flash-lite",
+        "method": "gemini_structured_multimodal",
+        "verification_status": "unverified",
+        "confidence_type": "model_reported_not_calibrated",
+        "absent_fields": [
+          "insurance_company",
+          "claim_reference",
+          "insured_person",
+          "driver",
+          "registration_number",
+          "accident_date",
+          "accident_location"
+        ],
+        "elapsed_seconds": 3.2880731299956096,
+        "token_usage": {
+          "candidates_token_count": 942,
+          "prompt_token_count": 810,
+          "prompt_tokens_details": [
+            {
+              "modality": "TEXT",
+              "token_count": 278
+            },
+            {
+              "modality": "IMAGE",
+              "token_count": 532
+            }
+          ],
+          "total_token_count": 1752,
+          "service_tier": "standard"
+        }
+      }
+    },
+    "evaluation": {
+      "field_accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "missing_field_rate": 0.0,
+      "hallucination_rate": 0.0,
+      "comparison": [
+        {
+          "field": "accident_date",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "accident_location",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "amount_eur",
+          "expected": 1200.0,
+          "predicted": 1200.0,
+          "status": "correct"
+        },
+        {
+          "field": "claim_reference",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "currency",
+          "expected": "EUR",
+          "predicted": "EUR",
+          "status": "correct"
+        },
+        {
+          "field": "damaged_zone",
+          "expected": "pare-chocs avant",
+          "predicted": "pare-chocs avant",
+          "status": "correct"
+        },
+        {
+          "field": "driver",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "estimate_date",
+          "expected": "2026-12-10",
+          "predicted": "2026-12-10",
+          "status": "correct"
+        },
+        {
+          "field": "insurance_company",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "insured_person",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "policy_id",
+          "expected": "POL-TEST-003",
+          "predicted": "POL-TEST-003",
+          "status": "correct"
+        },
+        {
+          "field": "reference",
+          "expected": "DEV-TEST-003",
+          "predicted": "DEV-TEST-003",
+          "status": "correct"
+        },
+        {
+          "field": "registration_number",
+          "expected": null,
+          "predicted": null,
+          "status": "correct_absence"
+        },
+        {
+          "field": "repair_description",
+          "expected": "Remplacement du pare-chocs avant.",
+          "predicted": "Remplacement du pare-chocs avant.",
+          "status": "correct"
+        },
+        {
+          "field": "vehicle_model",
+          "expected": "Modele fictif VC-03",
+          "predicted": "Modele fictif VC-03",
+          "status": "correct"
+        }
+      ]
+    }
+  },
+  "decision": {
+    "claim_id": "CLM-SYN-001",
+    "decision": "undetermined",
+    "coverage_decision": "undetermined",
+    "route": "fraud_review",
+    "fraud_risk": "high",
+    "fraud_score": 0.85,
+    "fraud_signals": [
+      "The repair estimate date conflicts with the reported incident date.",
+      "The declared amount materially differs from the repair estimate."
+    ],
+    "eligible_amount_eur": null,
+    "citations": [
+      "ev-form-incident-description",
+      "ev-form-incident-date",
+      "ev-policy-coverage",
+      "ev-pdf-estimate-amount",
+      "C-01",
+      "C-04"
+    ],
+    "evidence_citations": [
+      "ev-form-incident-description",
+      "ev-form-incident-date",
+      "ev-policy-coverage",
+      "ev-pdf-estimate-amount"
+    ],
+    "clause_citations": [
+      "C-01",
+      "C-04"
+    ],
+    "confidence": 0.9,
+    "needs_human_review": true,
+    "explanation": "Material contradictions require fraud review; a fraud signal is not proof of fraud."
+  }
+}

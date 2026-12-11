@@ -53,3 +53,22 @@ Chaque fait extrait conserve :
 - Tests PDF/OCR isolés : `uv run pytest tests/test_pdf_analysis_agent.py -q`
 - Tests Adaptateur partagé : `uv run pytest tests/test_evidence_adapter.py -q`
 - Tests orchestrateur multimodal E2E : `uv run pytest tests/test_orchestrator_e2e.py -q`
+
+## 5. Raccordement à la décision
+
+`AgentOrchestrator.run_decision(...)` exécute d'abord l'analyse et sa validation,
+puis appelle `evaluate_decision()` avec uniquement l'EvidenceStore validé et les
+clauses parsées/récupérées. Une analyse non validée bloque explicitement la
+décision. Les références aux preuves et aux clauses restent distinctes dans la
+sortie structurée ; `evaluator_record()` fournit aussi le champ combiné
+`citations` attendu pour la démonstration.
+
+Pour le contrat synthétique, `run_decision_from_claim(...)` construit l'EvidenceStore
+déterministe et lit le chemin de contrat fourni. `run_multimodal_decision_from_claim(...)`
+passe par les agents image/document et `EvidenceAdapter` avant le même moteur de
+décision. Un futur backend Gemini devra respecter `PDFAnalysisBackend` et retourner
+`PDFAnalysisOutput`; les faits extraits et leur provenance seront adaptés avant
+d'arbitrage. Un `GeminiPDFAnalysisBackend` et un `GeminiImageRouter` peuvent être
+injectés explicitement dans l'orchestrateur; sans injection, le pipeline reste sur
+les backends locaux et ne fait aucun appel réseau. Les appels Gemini réels sont
+bornés et décrits dans `GEMINI_PHASE3.md`.

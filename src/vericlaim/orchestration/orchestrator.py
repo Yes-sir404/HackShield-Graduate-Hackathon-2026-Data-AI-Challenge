@@ -1,16 +1,21 @@
 """Orchestrateur multi-agent et multimodal (propriété Yassir)."""
 
 import time
+from pathlib import Path
 from typing import Any
 
 from vericlaim.adapters import EvidenceAdapter
 from vericlaim.agents.generator import GeneratorAgent
 from vericlaim.agents.image_analysis import ImageAnalysisAgent
 from vericlaim.agents.pdf_analysis import PDFAnalysisAgent
+from vericlaim.agents.pdf_analysis.gemini_backend import GeminiImageRouter
 from vericlaim.agents.reflection import ReflectionAgent
 from vericlaim.analysis.relevance import classify_evidence_relevance
 from vericlaim.analysis.tools import EvidenceToolRegistry
+from vericlaim.decision import evaluate_decision, parse_contract_clauses
+from vericlaim.decision.models import ContractClause, DecisionResult
 from vericlaim.ingestion import build_claim_evidences, build_evidence_store
+from vericlaim.orchestration.models import OrchestratedDecision
 from vericlaim.schemas.agent_contracts import (
     AgentExecutionContext,
     FinalAnalysisResult,
@@ -42,6 +47,7 @@ class AgentOrchestrator:
         *,
         image_agent: ImageAnalysisAgent | None = None,
         pdf_agent: PDFAnalysisAgent | None = None,
+        document_image_router: GeminiImageRouter | None = None,
         evidence_adapter: EvidenceAdapter | None = None,
         max_tool_workers: int = 4,
         precompute_independent_tools: bool = True,
@@ -53,6 +59,7 @@ class AgentOrchestrator:
         self._validator = validator or EvidenceValidator()
         self._image_agent = image_agent or ImageAnalysisAgent()
         self._pdf_agent = pdf_agent or PDFAnalysisAgent()
+        self._document_image_router = document_image_router
         self._evidence_adapter = evidence_adapter or EvidenceAdapter()
         self._max_tool_workers = max_tool_workers
         self._precompute_independent_tools = precompute_independent_tools
@@ -67,6 +74,79 @@ class AgentOrchestrator:
         store = build_evidence_store(claim)
         return self.run(claim, store, task_instructions=task_instructions)
 
+    def run_decision(
+        self,
+        claim: NormalizedClaim,
+        store: EvidenceStore,
+        clauses: dict[str, ContractClause],
+        *,
+        task_instructions: str = "",
+    ) -> OrchestratedDecision:
+        """Run validation first, then decide from the validated store and supplied clauses."""
+        analysis = self.run(claim, store, task_instructions=task_instructions)
+        return self._decide_from_analysis(analysis, clauses)
+
+    def run_decision_from_claim(
+        self,
+        claim: NormalizedClaim,
+        *,
+        contract_path: Path | str,
+        task_instructions: str = "",
+    ) -> OrchestratedDecision:
+        """Run the deterministic ingestion and decision path for a normalized claim."""
+        store = build_evidence_store(claim)
+        clauses = parse_contract_clauses(contract_path)
+        return self.run_decision(
+            claim,
+            store,
+            clauses,
+            task_instructions=task_instructions,
+        )
+
+    def run_multimodal_decision_from_claim(
+        self,
+        claim: NormalizedClaim,
+        *,
+        contract_path: Path | str,
+        task_instructions: str = "",
+    ) -> OrchestratedDecision:
+        """Run injected modality agents and decide from their adapted EvidenceStore."""
+        clauses = parse_contract_clauses(contract_path)
+        analysis = self.run_multimodal_from_claim(
+            claim,
+            task_instructions=task_instructions,
+        )
+        return self._decide_from_analysis(analysis, clauses)
+
+    @staticmethod
+    def _decide_from_analysis(
+        analysis: FinalAnalysisResult,
+        clauses: dict[str, ContractClause],
+    ) -> OrchestratedDecision:
+        if not analysis.validation_passed:
+            raise IngestionError(
+                "needs_human_review",
+                "Decision withheld because the analysis did not pass validation.",
+                source_ref=analysis.claim_id,
+            )
+
+        store = analysis.analysis.evidence_store
+        decision: DecisionResult = evaluate_decision(store, clauses)
+        known_evidence_ids = {evidence.evidence_id for evidence in store.evidences}
+        invalid_evidence_ids = set(decision.evidence_citations) - known_evidence_ids
+        invalid_clause_ids = set(decision.clause_citations) - set(clauses)
+        if invalid_evidence_ids or invalid_clause_ids:
+            raise IngestionError(
+                "citation_invalid",
+                "Decision contains citations absent from the validated evidence or contract.",
+                source_ref=analysis.claim_id,
+                details={
+                    "evidence_ids": sorted(invalid_evidence_ids),
+                    "clause_ids": sorted(invalid_clause_ids),
+                },
+            )
+        return OrchestratedDecision(analysis=analysis, decision=decision)
+
     def run_multimodal_from_claim(
         self,
         claim: NormalizedClaim,
@@ -78,6 +158,11 @@ class AgentOrchestrator:
             raise IngestionError("invalid_input", "Un NormalizedClaim valide est requis.")
 
         base_issues: list[str] = []
+        has_routable_document_image = any(
+            self._document_image_router is not None
+            and self._document_image_router.supports_extension(att.resolved_path.suffix)
+            for att in claim.image_attachments
+        )
         base_store = EvidenceStore(
             claim_id=claim.claim_id,
             domain=claim.domain,
@@ -89,7 +174,7 @@ class AgentOrchestrator:
         # Classification et exécution indépendante des modalités PDF/Document et Image
         pdf_outputs = []
         estimate_attachments = claim.repair_estimate_attachments
-        if not estimate_attachments:
+        if not estimate_attachments and not has_routable_document_image:
             base_issues.append("No repair estimate attachment provided.")
         else:
             for att in estimate_attachments:
@@ -99,9 +184,22 @@ class AgentOrchestrator:
 
         image_outputs = []
         for att in claim.image_attachments:
-            image_outputs.append(
-                self._image_agent.analyze(att.resolved_path, source_ref=att.filename)
-            )
+            if (
+                self._document_image_router is not None
+                and self._document_image_router.supports_extension(att.resolved_path.suffix)
+            ):
+                routed = self._document_image_router.analyze(
+                    att.resolved_path,
+                    source_ref=att.filename,
+                )
+                if routed.document_output is not None:
+                    pdf_outputs.append(routed.document_output)
+                if routed.image_output is not None:
+                    image_outputs.append(routed.image_output)
+            else:
+                image_outputs.append(
+                    self._image_agent.analyze(att.resolved_path, source_ref=att.filename)
+                )
 
         for att in claim.missing_attachments:
             if att.attachment_type != "pdf":

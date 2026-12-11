@@ -1,0 +1,31 @@
+{
+  "claim_id": "CLM-SYN-001",
+  "decision": "covered",
+  "coverage_decision": "covered",
+  "route": "automatic",
+  "fraud_risk": "low",
+  "fraud_score": 0.1,
+  "fraud_signals": [],
+  "eligible_amount_eur": 1550.0,
+  "citations": [
+    "ev-form-incident-description",
+    "ev-form-incident-date",
+    "ev-policy-coverage",
+    "ev-pdf-estimate-amount",
+    "C-01",
+    "C-05"
+  ],
+  "evidence_citations": [
+    "ev-form-incident-description",
+    "ev-form-incident-date",
+    "ev-policy-coverage",
+    "ev-pdf-estimate-amount"
+  ],
+  "clause_citations": [
+    "C-01",
+    "C-05"
+  ],
+  "confidence": 0.91,
+  "needs_human_review": false,
+  "explanation": "Collision coverage applies; the deductible of 300 EUR is subtracted from the 1850 EUR repair estimate."
+}

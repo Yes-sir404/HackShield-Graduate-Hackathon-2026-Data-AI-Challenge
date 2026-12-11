@@ -8,10 +8,13 @@ import pytest
 from vericlaim.agents.generator import GeneratorAgent
 from vericlaim.agents.image_analysis import ImageAnalysisAgent
 from vericlaim.agents.pdf_analysis import PDFAnalysisAgent
+from vericlaim.agents.pdf_analysis.interfaces import OCRBackend
 from vericlaim.agents.reflection import ReflectionAgent
 from vericlaim.analysis import AgentOutputValidationError, EvidenceToolRegistry, LLMResponse
+from vericlaim.decision import parse_contract_clauses
 from vericlaim.ingestion import build_evidence_store, load_synthetic_claim
 from vericlaim.orchestration import AgentOrchestrator
+from vericlaim.schemas.multimodal_contracts import PDFAnalysisOutput, PDFExtractedField
 from vericlaim.schemas import (
     FinalAnalysisResult,
     GeneratorInput,
@@ -24,6 +27,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SYN_DIR = REPO_ROOT / "data" / "synthetic-dataset"
 CLAIMS = SYN_DIR / "claims.json"
 POLICIES = SYN_DIR / "policies.json"
+CONTRACT = SYN_DIR / "contracts" / "auto-policy-synthetic.md"
+EXPECTED_RESULTS = json.loads((SYN_DIR / "expected-results.json").read_text(encoding="utf-8"))
 
 
 class ScriptedLLM:
@@ -32,6 +37,46 @@ class ScriptedLLM:
 
     def complete(self, messages: list[dict], tools: list[dict]) -> LLMResponse:
         return LLMResponse(content=self._payload, prompt_tokens=120, completion_tokens=80)
+
+
+class StructuredEstimateBackend:
+    parser_name = "structured-test-backend"
+    parser_version = "1"
+
+    def supports_extension(self, extension: str) -> bool:
+        return extension == ".txt"
+
+    def analyze(
+        self,
+        document_path: Path,
+        *,
+        source_ref: str,
+        ocr_backend: OCRBackend | None = None,
+    ) -> PDFAnalysisOutput:
+        return PDFAnalysisOutput(
+            source_ref=source_ref,
+            document_type="repair_estimate",
+            extracted_fields=[
+                PDFExtractedField(
+                    field_name="amount_eur",
+                    value=1850,
+                    confidence=0.99,
+                    source_ref=f"{source_ref}#Montant total TTC",
+                    raw_text="Montant total TTC: 1850 EUR",
+                ),
+                PDFExtractedField(
+                    field_name="estimate_date",
+                    value="2026-11-18",
+                    confidence=0.99,
+                    source_ref=f"{source_ref}#Date du devis",
+                    raw_text="Date du devis: 2026-11-18",
+                ),
+            ],
+            confidence=0.99,
+            status="extracted",
+            parser_name=self.parser_name,
+            parser_version=self.parser_version,
+        )
 
 
 def test_orchestrator_order_single_tool_execution_and_single_reflection(monkeypatch):
@@ -271,4 +316,109 @@ def test_validator_catches_invalid_output_even_if_reflection_approves():
     with pytest.raises(AgentOutputValidationError) as exc:
         orch.run(claim, store)
     assert exc.value.error_code == "citation_invalid"
+
+
+@pytest.mark.parametrize(
+    "expected",
+    EXPECTED_RESULTS,
+    ids=lambda expected: expected["claim_id"],
+)
+def test_orchestrator_decision_pipeline_matches_official_scenarios(expected):
+    claim_id = expected["claim_id"]
+    claim = load_synthetic_claim(claim_id, CLAIMS, POLICIES)
+    result = AgentOrchestrator().run_decision_from_claim(
+        claim,
+        contract_path=str(CONTRACT),
+    )
+    store = result.analysis.analysis.evidence_store
+    clause_ids = set(parse_contract_clauses(CONTRACT))
+
+    assert result.decision.claim_id == claim_id
+    assert result.decision.decision == expected["coverage_decision"]
+    assert result.decision.route == expected["route"]
+    assert result.decision.fraud_risk == expected["fraud_risk"]
+    assert result.decision.clause_citations == expected["required_citations"]
+    assert set(result.decision.evidence_citations) <= {
+        evidence.evidence_id for evidence in store.evidences
+    }
+    assert set(result.decision.clause_citations) <= clause_ids
+    assert result.analysis.validation_passed is True
+    evaluator_record = result.evaluator_record()
+    assert evaluator_record["citations"] == [
+        *result.decision.evidence_citations,
+        *result.decision.clause_citations,
+    ]
+    assert evaluator_record["evidence_citations"] == result.decision.evidence_citations
+    assert evaluator_record["clause_citations"] == result.decision.clause_citations
+
+
+def test_multimodal_decision_uses_adapter_evidence_and_preserves_provenance():
+    claim = load_synthetic_claim("CLM-SYN-001", CLAIMS, POLICIES)
+    result = AgentOrchestrator().run_multimodal_decision_from_claim(
+        claim,
+        contract_path=str(CONTRACT),
+    )
+    store = result.analysis.analysis.evidence_store
+    estimate = next(
+        evidence
+        for evidence in store.evidences
+        if evidence.evidence_id == "ev-pdf-estimate-amount"
+    )
+
+    assert result.decision.decision == "covered"
+    assert estimate.source_type == "pdf"
+    assert estimate.source_ref.endswith("#Montant total TTC")
+    assert estimate.evidence_id in result.decision.evidence_citations
+
+
+def test_multimodal_decision_accepts_a_structured_future_extraction_backend():
+    claim = load_synthetic_claim("CLM-SYN-001", CLAIMS, POLICIES)
+    pdf_agent = PDFAnalysisAgent(backend=StructuredEstimateBackend())
+    result = AgentOrchestrator(pdf_agent=pdf_agent).run_multimodal_decision_from_claim(
+        claim,
+        contract_path=str(CONTRACT),
+    )
+
+    estimate = next(
+        evidence
+        for evidence in result.analysis.analysis.evidence_store.evidences
+        if evidence.evidence_id == "ev-pdf-estimate-amount"
+    )
+    assert result.decision.decision == "covered"
+    assert estimate.attributes["amount_eur"] == 1850
+    assert estimate.source_ref == "repair-estimate.txt#Montant total TTC"
+    assert estimate.attributes["parser_name"] == "structured-test-backend"
+
+
+def test_example_decision_matches_evaluator_fields_and_citations():
+    example_path = REPO_ROOT / "results" / "example-decision.json"
+    example = json.loads(example_path.read_text(encoding="utf-8"))
+    expected = EXPECTED_RESULTS[0]
+    claim = load_synthetic_claim(expected["claim_id"], CLAIMS, POLICIES)
+    store = build_evidence_store(claim)
+    valid_evidence = {evidence.evidence_id for evidence in store.evidences}
+    valid_clauses = set(parse_contract_clauses(CONTRACT))
+    required_fields = {
+        "claim_id",
+        "decision",
+        "coverage_decision",
+        "route",
+        "fraud_score",
+        "fraud_signals",
+        "eligible_amount_eur",
+        "citations",
+        "confidence",
+        "needs_human_review",
+        "explanation",
+    }
+
+    assert required_fields <= set(example)
+    assert example["claim_id"] == expected["claim_id"]
+    assert example["decision"] == expected["coverage_decision"]
+    assert example["coverage_decision"] == expected["coverage_decision"]
+    assert example["route"] == expected["route"]
+    assert example["fraud_risk"] == expected["fraud_risk"]
+    assert set(example["evidence_citations"]) <= valid_evidence
+    assert set(example["clause_citations"]) <= valid_clauses
+    assert set(expected["required_citations"]) <= set(example["clause_citations"])
 

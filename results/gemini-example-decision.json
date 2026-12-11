@@ -1,0 +1,34 @@
+{
+  "claim_id": "CLM-SYN-001",
+  "decision": "undetermined",
+  "coverage_decision": "undetermined",
+  "route": "fraud_review",
+  "fraud_risk": "high",
+  "fraud_score": 0.85,
+  "fraud_signals": [
+    "The repair estimate date conflicts with the reported incident date.",
+    "The declared amount materially differs from the repair estimate."
+  ],
+  "eligible_amount_eur": null,
+  "citations": [
+    "ev-form-incident-description",
+    "ev-form-incident-date",
+    "ev-policy-coverage",
+    "ev-pdf-estimate-amount",
+    "C-01",
+    "C-04"
+  ],
+  "evidence_citations": [
+    "ev-form-incident-description",
+    "ev-form-incident-date",
+    "ev-policy-coverage",
+    "ev-pdf-estimate-amount"
+  ],
+  "clause_citations": [
+    "C-01",
+    "C-04"
+  ],
+  "confidence": 0.9,
+  "needs_human_review": true,
+  "explanation": "Material contradictions require fraud review; a fraud signal is not proof of fraud."
+}

@@ -1,0 +1,20 @@
+{
+  "document_type": "repair_estimate",
+  "fields": {
+    "reference": "DEV-TEST-003",
+    "vehicle_model": "Modele fictif VC-03",
+    "policy_id": "POL-TEST-003",
+    "estimate_date": "2026-12-10",
+    "damaged_zone": "pare-chocs avant",
+    "repair_description": "Remplacement du pare-chocs avant.",
+    "amount_eur": 1200.0,
+    "currency": "EUR",
+    "insurance_company": null,
+    "claim_reference": null,
+    "insured_person": null,
+    "driver": null,
+    "registration_number": null,
+    "accident_date": null,
+    "accident_location": null
+  }
+}
