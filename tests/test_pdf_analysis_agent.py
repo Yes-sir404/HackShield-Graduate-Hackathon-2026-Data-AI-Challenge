@@ -46,6 +46,28 @@ def _build_minimal_native_pdf(text_lines: list[str]) -> bytes:
     )
 
 
+def _build_two_page_native_pdf(first_page: list[str], second_page: list[str]) -> bytes:
+    first_commands = "\n".join(f"BT ({line}) Tj ET" for line in first_page)
+    second_commands = "\n".join(f"BT ({line}) Tj ET" for line in second_page)
+    return (
+        b"%PDF-1.4\n"
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>\nendobj\n"
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n"
+        b"4 0 obj\n<< /Length "
+        + str(len(first_commands)).encode("ascii")
+        + b" >>\nstream\n"
+        + first_commands.encode("latin-1")
+        + b"\nendstream\nendobj\n"
+        b"5 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>\nendobj\n"
+        b"6 0 obj\n<< /Length "
+        + str(len(second_commands)).encode("ascii")
+        + b" >>\nstream\n"
+        + second_commands.encode("latin-1")
+        + b"\nendstream\nendobj\n%%EOF\n"
+    )
+
+
 def test_pdf_contract_validation_rules():
     with pytest.raises(ValidationError):
         PDFAnalysisOutput(
@@ -154,6 +176,33 @@ def test_native_pdf_extraction_with_table_and_scanned_ocr_fallback(tmp_path):
     assert failed_ocr.ocr_applied is True
     assert failed_ocr.extracted_fields == []
     assert "OCR engine unavailable" in failed_ocr.errors[0]
+
+
+def test_native_multi_page_pdf_preserves_field_and_table_page_provenance(tmp_path):
+    document = tmp_path / "two-pages.pdf"
+    document.write_bytes(
+        _build_two_page_native_pdf(
+            ["Reference: DEV-PDF-2P", "Zone: portiere arriere gauche"],
+            [
+                "Montant total TTC: 2375 EUR",
+                "Date du devis: 2026-11-23",
+                "Piece | Quantite | Prix",
+                "Portiere | 1 | 2375",
+            ],
+        )
+    )
+
+    output = PDFAnalysisAgent().analyze(document, source_ref="two-pages.pdf")
+
+    assert output.status == "extracted"
+    by_name = {field.field_name: field for field in output.extracted_fields}
+    assert by_name["reference"].page_number == 1
+    assert by_name["damaged_zone"].page_number == 1
+    assert by_name["amount_eur"].page_number == 2
+    assert by_name["estimate_date"].page_number == 2
+    assert [page.page_number for page in output.page_references] == [1, 2]
+    assert len(output.tables) == 1
+    assert output.tables[0].page_number == 2
 
 
 def test_pdf_agent_has_no_coupling_to_reasoning_or_decisions():

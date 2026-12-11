@@ -21,6 +21,12 @@ _AMOUNT_RE = re.compile(r"^\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:EUR|€)?\s*$", re.IG
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _PDF_STREAM_RE = re.compile(rb"stream\r?\n(.*?)\r?\nendstream", re.DOTALL)
 _PDF_TEXT_LITERAL_RE = re.compile(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj")
+_PDF_OBJECT_RE = re.compile(rb"(\d+)\s+\d+\s+obj\b(.*?)\bendobj", re.DOTALL)
+_PDF_PAGE_TYPE_RE = re.compile(rb"/Type\s*/Page\b")
+_PDF_CONTENTS_RE = re.compile(
+    rb"/Contents\s*(?:\[(?P<array>.*?)\]|(?P<single>\d+)\s+\d+\s+R)", re.DOTALL
+)
+_PDF_REFERENCE_RE = re.compile(rb"(\d+)\s+\d+\s+R")
 
 _REQUIRED_ESTIMATE_FIELDS = ("reference", "damaged_zone", "amount_eur", "estimate_date")
 
@@ -42,11 +48,12 @@ def _unescape_pdf_literal(raw: bytes) -> str:
     )
 
 
-def _extract_native_pdf_text(raw: bytes) -> tuple[str, int]:
-    """Extrait le texte des flux PDF natifs sans dépendance externe."""
+def _extract_text_from_pdf_object(raw: bytes) -> str:
+    """Extrait les littéraux texte d'un objet PDF, sans dupliquer ses streams."""
     chunks: list[str] = []
 
-    for match in _PDF_TEXT_LITERAL_RE.finditer(raw):
+    raw_without_streams = _PDF_STREAM_RE.sub(b"", raw)
+    for match in _PDF_TEXT_LITERAL_RE.finditer(raw_without_streams):
         chunks.append(_unescape_pdf_literal(match.group(1)))
 
     for stream_match in _PDF_STREAM_RE.finditer(raw):
@@ -58,8 +65,40 @@ def _extract_native_pdf_text(raw: bytes) -> tuple[str, int]:
         for match in _PDF_TEXT_LITERAL_RE.finditer(decompressed):
             chunks.append(_unescape_pdf_literal(match.group(1)))
 
-    page_count = max(1, len(re.findall(rb"/Type\s*/Page\b", raw)))
-    return "\n".join(line.strip() for line in chunks if line.strip()), page_count
+    return "\n".join(line.strip() for line in chunks if line.strip())
+
+
+def _extract_native_pdf_text(raw: bytes) -> tuple[list[tuple[int, str]], int]:
+    """Extrait le texte natif page par page pour préserver sa provenance."""
+    objects = {int(match.group(1)): match.group(2) for match in _PDF_OBJECT_RE.finditer(raw)}
+    page_objects = [body for body in objects.values() if _PDF_PAGE_TYPE_RE.search(body)]
+
+    if not page_objects:
+        fallback_text = _extract_text_from_pdf_object(raw)
+        return ([(1, fallback_text)] if fallback_text else []), 1
+
+    pages: list[tuple[int, str]] = []
+    for page_number, page_object in enumerate(page_objects, start=1):
+        contents = _PDF_CONTENTS_RE.search(page_object)
+        if contents is None:
+            pages.append((page_number, ""))
+            continue
+
+        if contents.group("single") is not None:
+            object_ids = [int(contents.group("single"))]
+        else:
+            object_ids = [
+                int(value) for value in _PDF_REFERENCE_RE.findall(contents.group("array") or b"")
+            ]
+        page_text = "\n".join(
+            extracted
+            for object_id in object_ids
+            if (content := objects.get(object_id)) is not None
+            and (extracted := _extract_text_from_pdf_object(content))
+        )
+        pages.append((page_number, page_text))
+
+    return pages, len(page_objects)
 
 
 def _extract_pipe_tables(text: str, *, page_number: int = 1) -> list[PDFTable]:
@@ -146,6 +185,7 @@ class DeterministicDocumentBackend:
                 )
             return self._parse_structured_text(
                 text=text,
+                page_texts=[(1, text)],
                 source_ref=source_ref,
                 doc_format="text",
                 page_references=[PDFPageReference(page_number=1, section="full_text", source_ref=f"{source_ref}#page=1")],
@@ -195,7 +235,8 @@ class DeterministicDocumentBackend:
                 extraction_metadata={"document_format": "pdf"},
             )
 
-        native_text, page_count = _extract_native_pdf_text(raw)
+        native_page_texts, page_count = _extract_native_pdf_text(raw)
+        native_text = "\n".join(text for _, text in native_page_texts)
         alnum_chars = sum(1 for ch in native_text if ch.isalnum())
 
         if alnum_chars < self._config.min_text_chars_for_native_pdf:
@@ -263,6 +304,7 @@ class DeterministicDocumentBackend:
         ]
         return self._parse_structured_text(
             text=native_text,
+            page_texts=native_page_texts,
             source_ref=source_ref,
             doc_format="pdf",
             page_references=pages,
@@ -275,6 +317,7 @@ class DeterministicDocumentBackend:
         self,
         *,
         text: str,
+        page_texts: list[tuple[int, str]] | None = None,
         source_ref: str,
         doc_format: str,
         page_references: list[PDFPageReference],
@@ -283,14 +326,16 @@ class DeterministicDocumentBackend:
         ocr_applied: bool,
         parser_override: tuple[str, str] | None = None,
     ) -> PDFAnalysisOutput:
-        raw_pairs: dict[str, tuple[str, str]] = {}
-        for line in text.splitlines():
-            if ":" not in line:
-                continue
-            raw_key, _, val = line.partition(":")
-            norm_k = _normalize_key(raw_key)
-            if norm_k and val.strip():
-                raw_pairs.setdefault(norm_k, (raw_key.strip(), val.strip()))
+        source_pages = page_texts or [(1, text)]
+        raw_pairs: dict[str, tuple[str, str, int]] = {}
+        for page_number, page_text in source_pages:
+            for line in page_text.splitlines():
+                if ":" not in line:
+                    continue
+                raw_key, _, val = line.partition(":")
+                norm_k = _normalize_key(raw_key)
+                if norm_k and val.strip():
+                    raw_pairs.setdefault(norm_k, (raw_key.strip(), val.strip(), page_number))
 
         extracted: list[PDFExtractedField] = []
         warnings: list[str] = []
@@ -298,13 +343,13 @@ class DeterministicDocumentBackend:
         missing_fields: list[str] = []
 
         if "reference" in raw_pairs:
-            raw_k, val = raw_pairs["reference"]
+            raw_k, val, page_number = raw_pairs["reference"]
             extracted.append(
                 PDFExtractedField(
                     field_name="reference",
                     value=val,
                     confidence=base_confidence,
-                    page_number=1,
+                    page_number=page_number,
                     source_ref=f"{source_ref}#{raw_k}",
                     raw_text=val,
                 )
@@ -313,26 +358,26 @@ class DeterministicDocumentBackend:
             missing_fields.append("reference")
 
         if "vehicule" in raw_pairs:
-            raw_k, val = raw_pairs["vehicule"]
+            raw_k, val, page_number = raw_pairs["vehicule"]
             extracted.append(
                 PDFExtractedField(
                     field_name="vehicle_model",
                     value=val,
                     confidence=base_confidence,
-                    page_number=1,
+                    page_number=page_number,
                     source_ref=f"{source_ref}#{raw_k}",
                     raw_text=val,
                 )
             )
 
         if "zone" in raw_pairs:
-            raw_k, val = raw_pairs["zone"]
+            raw_k, val, page_number = raw_pairs["zone"]
             extracted.append(
                 PDFExtractedField(
                     field_name="damaged_zone",
                     value=val,
                     confidence=base_confidence,
-                    page_number=1,
+                    page_number=page_number,
                     source_ref=f"{source_ref}#{raw_k}",
                     raw_text=val,
                 )
@@ -345,7 +390,7 @@ class DeterministicDocumentBackend:
             None,
         )
         if amount_key is not None:
-            raw_k, val = raw_pairs[amount_key]
+            raw_k, val, page_number = raw_pairs[amount_key]
             match = _AMOUNT_RE.match(val)
             if not match:
                 errors.append(f"Montant malformé ({val!r}).")
@@ -359,7 +404,7 @@ class DeterministicDocumentBackend:
                             field_name="amount_eur",
                             value=amount,
                             confidence=base_confidence,
-                            page_number=1,
+                            page_number=page_number,
                             source_ref=f"{source_ref}#{raw_k}",
                             raw_text=val,
                         )
@@ -368,7 +413,7 @@ class DeterministicDocumentBackend:
             missing_fields.append("amount_eur")
 
         if "date du devis" in raw_pairs:
-            raw_k, val = raw_pairs["date du devis"]
+            raw_k, val, page_number = raw_pairs["date du devis"]
             if not _ISO_DATE_RE.match(val):
                 errors.append(f"Date de devis non ISO YYYY-MM-DD ({val!r}).")
             else:
@@ -379,7 +424,7 @@ class DeterministicDocumentBackend:
                             field_name="estimate_date",
                             value=est_d.isoformat(),
                             confidence=base_confidence,
-                            page_number=1,
+                            page_number=page_number,
                             source_ref=f"{source_ref}#{raw_k}",
                             raw_text=val,
                         )
@@ -395,19 +440,23 @@ class DeterministicDocumentBackend:
             ("description", "repair_description"),
         ):
             if extra_k in raw_pairs:
-                raw_k, val = raw_pairs[extra_k]
+                raw_k, val, page_number = raw_pairs[extra_k]
                 extracted.append(
                     PDFExtractedField(
                         field_name=norm_name,
                         value=val,
                         confidence=base_confidence,
-                        page_number=1,
+                        page_number=page_number,
                         source_ref=f"{source_ref}#{raw_k}",
                         raw_text=val,
                     )
                 )
 
-        tables = _extract_pipe_tables(text, page_number=1)
+        tables = [
+            table
+            for page_number, page_text in source_pages
+            for table in _extract_pipe_tables(page_text, page_number=page_number)
+        ]
         doc_type: PDFDocumentType = (
             "repair_estimate"
             if any(f.field_name in _REQUIRED_ESTIMATE_FIELDS for f in extracted)
